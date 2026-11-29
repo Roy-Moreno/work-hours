@@ -53,3 +53,22 @@
 **Caution**
 - Balance is per calendar year, not employment year. Carried days go in the per-year adjustment field.
 - Half-day vacation not supported (a day is all or nothing).
+
+## FEATURE: Academic pay period
+
+**Summary**
+- Why: Payroll months run 24th → 23rd and are named by when salary arrives (July pay = 24/6–23/7). Report deadline changes every month.
+- How: All calculations by pay period (`periodStart`, default 24; 1 = calendar). Sheet has a view-only calendar toggle. Deadline set per month from the Finish screen; Settings day is the fallback.
+
+**Status:** In Progress
+
+**Tasks**
+- [x] Period-aware month helpers + deadline by real date
+- [x] Range shown in sheet / finish / home / report text
+- [x] Calendar as sheet view only (no effect on calculations)
+- [x] Per-month deadline (Finish header + home alert)
+- [x] Help + README
+- [ ] Commit and push to Pages
+
+**Caution**
+- Changing `periodStart` re-buckets days; submitted flags stay keyed by month name. Set it once.

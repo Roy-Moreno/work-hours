@@ -6,12 +6,14 @@ const KEY = 'wh.v1';
 const DEF_SETTINGS = {
   rate: 60.89,          // ₪ לשעה
   maxDaily: 480,        // דקות (8 שעות)
-  deadlineDay: 15,      // יום בחודש שעד אליו מדווחים
+  deadlineDay: 15,      // ברירת מחדל למועד ההגשה; אפשר לשנות לכל חודש בנפרד במסך סיום דיווח
   workdays: [0, 1, 2, 3, 4], // א'-ה'
   defStart: '08:00',
   defEnd: '16:00',
   round: 5,             // יחידת עיגול בדקות לפיזור שעות
   theme: 'auto',
+  periodStart: 24,      // חודש שכר: מה-24 בחודש הקודם עד ה-23. 1 = חודש קלנדרי
+  sheetView: 'pay',     // תצוגת הגיליון בלבד: 'pay' | 'calendar'. לא משפיע על חישובים
   vacQuota: 12,         // ימי חופש בשנה
   vacExtra: {},         // { 'YYYY': ימים } — יתרה שהועברה / תיקון ידני לשנה מסוימת
 };
@@ -45,13 +47,37 @@ const pad = n => String(n).padStart(2, '0');
 function ymd(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
 function todayKey() { return ymd(new Date()); }
 function parseKey(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); }
-function monthKey(k) { return k.slice(0, 7); }
-function addMonths(mk, n) { const [y, m] = mk.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; }
-function monthDays(mk) {
+// A "month" (mk = 'YYYY-MM') is always a pay period: all stats, submission and carry-over use it.
+// With start 24, period 'YYYY-07' runs 24/06–23/07 (named after the month it ends in, when the salary arrives).
+// Start 1 = calendar pay month. Capped at 28 so every month contains the start day.
+function periodStart() { return Math.min(28, Math.max(1, +S.settings.periodStart || 1)); }
+// Calendar month days — used only by the sheet's calendar *view*, never for calculations.
+function calendarDays(mk) {
   const [y, m] = mk.split('-').map(Number); const n = new Date(y, m, 0).getDate();
   return Array.from({ length: n }, (_, i) => `${mk}-${pad(i + 1)}`);
 }
+function addMonths(mk, n) { const [y, m] = mk.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; }
+function monthKey(k) { const ps = periodStart(); return ps > 1 && +k.slice(8) >= ps ? addMonths(k.slice(0, 7), 1) : k.slice(0, 7); }
+function monthDays(mk) {
+  const ps = periodStart(); const [y, m] = mk.split('-').map(Number);
+  // From day ps of the previous month (or the 1st) up to the day before ps (or the last day) of mk.
+  const from = new Date(y, m - (ps > 1 ? 2 : 1), ps), to = ps > 1 ? new Date(y, m - 1, ps - 1) : new Date(y, m, 0);
+  const out = []; for (const d = from; d <= to; d.setDate(d.getDate() + 1)) out.push(ymd(d));
+  return out;
+}
 function monthLabel(mk) { const [y, m] = mk.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; }
+// "24/6–23/7" in academic mode; empty in calendar mode where the month name says it all.
+function periodRange(mk) {
+  if (periodStart() === 1) return '';
+  const ds = monthDays(mk), f = parseKey(ds[0]), l = parseKey(ds.at(-1));
+  return `${f.getDate()}/${f.getMonth() + 1}–${l.getDate()}/${l.getMonth() + 1}`;
+}
+// Report deadline: the date set for this month in the finish screen, else the default day
+// inside the period's named month (clamped to that month's length).
+function deadlineKey(mk) {
+  const own = S.months[mk] && S.months[mk].deadline; if (own) return own;
+  const [y, m] = mk.split('-').map(Number); return `${mk}-${pad(Math.min(S.settings.deadlineDay, new Date(y, m, 0).getDate()))}`;
+}
 function nowHM() { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
 function toMin(hm) { const [h, m] = hm.split(':').map(Number); return h * 60 + m; }
 function fromMin(m) { m = ((Math.round(m) % 1440) + 1440) % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; }
@@ -143,10 +169,10 @@ function vacYear(y) {
   return { y, used, total, left: total - used };
 }
 
-function monthStats(mk) {
+function monthStats(mk, days = monthDays(mk)) {
   const st = { actual: 0, rep: 0, workDays: 0, repDays: 0, vacation: 0, sick: 0, holiday: 0, over: 0, repOver: 0,
     drift: 0, driftDays: 0, planned: 0, remainingWorkdays: 0, missing: 0, live: 0 };
-  for (const k of monthDays(mk)) {
+  for (const k of days) {
     const i = dayInfo(k);
     st.actual += i.actual; st.rep += i.rep; st.live += i.live || 0;
     if (i.actual > 0) st.workDays++;
@@ -285,12 +311,13 @@ function alertsHTML(mk) {
       <div><button class="linkbtn" data-act="fix-forgot">הזן שעת יציאה</button></div></div></div>`);
   }
   const st = monthStats(mk);
-  const dd = S.settings.deadlineDay; const todayD = parseKey(t).getDate();
+  const dk = parseKey(deadlineKey(mk));
   if (!isSubmitted(mk)) {
-    const left = dd - todayD;
-    if (left >= 0 && left <= 5) out.push(`<div class="alert warn"><span>📅</span><div class="grow">${left === 0 ? 'היום' : `בעוד ${left} ימים`} (${dd}/${parseKey(t).getMonth() + 1}) צריך להגיש את דוח השעות.
-      <div><a class="linkbtn" href="#finish">לסיום דיווח ←</a></div></div></div>`);
-    else if (left < 0) out.push(`<div class="alert bad"><span>📅</span><div class="grow">עבר מועד הדיווח (${dd} לחודש) והחודש עדיין לא סומן כ"דווח".
+    // Compare real dates: in academic mode the period's deadline can fall in the next calendar month.
+    const left = Math.round((dk - parseKey(t)) / 86400000);
+    if (left >= 0 && left <= 5) out.push(`<div class="alert warn"><span>📅</span><div class="grow">${left === 0 ? 'היום' : `בעוד ${left} ימים`} (${dk.getDate()}/${dk.getMonth() + 1}) צריך להגיש את דוח השעות.
+      <div><a class="linkbtn" href="#finish">לסיום דיווח ←</a> <button class="linkbtn" data-act="edit-deadline">שנה תאריך</button></div></div></div>`);
+    else if (left < 0) out.push(`<div class="alert bad"><span>📅</span><div class="grow">עבר מועד הדיווח (${dk.getDate()}/${dk.getMonth() + 1}) והחודש עדיין לא סומן כ"דווח".
       <div><a class="linkbtn" href="#finish">לסיום דיווח ←</a></div></div></div>`);
   } else if (st.driftDays) {
     out.push(`<div class="alert info"><span>↕️</span><div class="grow">מאז ההגשה יש ${st.driftDays} ימים שבהם בפועל ≠ דיווח (סה״כ <b>${fmtH(st.drift, true)}</b>). זה יועבר לחודש הבא.
@@ -341,7 +368,7 @@ function renderHome() {
     </div>
 
     <div class="card">
-      <div class="row spread"><h2>${monthLabel(mk)} עד כה</h2><a class="linkbtn" href="#sheet">לגיליון ←</a></div>
+      <div class="row spread"><h2>${monthLabel(mk)} עד כה${periodRange(mk) ? ` <span class="small muted">(${periodRange(mk)})</span>` : ''}</h2><a class="linkbtn" href="#sheet">לגיליון ←</a></div>
       ${statsHTML(st, true)}
       ${st.repOver ? `<div class="alert warn" style="margin:10px 0 0"><span>🔺</span><div class="grow">${st.repOver} ימים מדווחים מעל ${fmtH(S.settings.maxDaily)} — יש לפזר אותם בסיום הדיווח.</div></div>` : ''}
     </div>`;
@@ -374,10 +401,14 @@ function badgesHTML(i) {
   return b.length ? `<div class="badges">${b.join('')}</div>` : '';
 }
 
+let calMonth = null; // month shown in the sheet's calendar view (separate from viewMonth, which is a pay month)
 function renderSheet() {
-  const mk = viewMonth; const st = monthStats(mk); const t = todayKey();
-  const meta = S.months[mk];
-  const rows = monthDays(mk).map(k => {
+  const cal = S.settings.sheetView === 'calendar' && periodStart() > 1;
+  const mk = cal ? calMonth : viewMonth; const t = todayKey();
+  const days = cal ? calendarDays(mk) : monthDays(mk);
+  const st = monthStats(mk, days);
+  const meta = cal ? null : S.months[mk];
+  const rows = days.map(k => {
     const i = dayInfo(k); const d = i.d; const dt = parseKey(k);
     const weekend = !i.isWorkday && !d;
     const done = d ? d.sessions.filter(s => s.out) : [];
@@ -385,20 +416,29 @@ function renderSheet() {
       ? `בפועל: ${done.map(s => `${s.in}–${s.out}`).join(', ')}${S.active && S.active.date === k ? ` ${S.active.in}–…` : ''}` : '';
     const lineB = d && d.rep ? `דווח: ${d.rep.s}–${d.rep.e}` : '';
     return `<button class="day ${i.cls} ${weekend ? 'weekend' : ''} ${k === t ? 'today' : ''}" data-day="${k}">
-      <div class="d"><b>${dt.getDate()}</b><small>${WEEKDAYS[dt.getDay()]}</small></div>
+      <div class="d"><b>${dt.getDate()}${!cal && periodStart() > 1 ? `<small>/${dt.getMonth() + 1}</small>` : ''}</b><small>${WEEKDAYS[dt.getDay()]}</small></div>
       <div class="t">${lineA ? `<div>${lineA}</div>` : ''}${lineB ? `<div class="muted">${lineB}</div>` : ''}
         ${!lineA && !lineB && !badgesHTML(i) ? `<div class="muted">${weekend ? 'סוף שבוע' : '—'}</div>` : ''}${badgesHTML(i)}</div>
       <div class="h">${i.actual || i.live ? fmtH(i.actual + (i.live || 0)) : ''}${i.rep && i.rep !== i.actual ? `<small class="muted">דווח ${fmtH(i.rep)}</small>` : ''}</div>
     </button>`;
   }).join('');
+  // Calendar view only regroups days for viewing; stats there are informational (no carry / submission).
+  const calStats = [['שעות בפועל', fmtH(st.actual + st.live)], ['ימי עבודה', st.workDays], ['שכר בפועל', fmtMoney(st.salaryActual)],
+    ['שעות מדווחות', fmtH(st.rep)], ['שכר לפי דיווח', fmtMoney(st.salaryRep)], ['ימי חופש / מחלה', `${st.vacation} / ${st.sick}`]];
   view().innerHTML = `
+    ${periodStart() > 1 ? `<div class="seg viewseg">
+      <button data-act="view-pay" class="${cal ? '' : 'on'}">חודש שכר</button>
+      <button data-act="view-cal" class="${cal ? 'on' : ''}">קלנדרי</button></div>` : ''}
     <div class="monthnav">
       <button data-act="month-next" aria-label="חודש הבא">›</button>
       <div style="text-align:center"><h2>${monthLabel(mk)}</h2>
-        <div class="small ${meta && meta.submittedAt ? '' : 'muted'}">${meta && meta.submittedAt ? `✅ דווח ב-${new Date(meta.submittedAt).toLocaleDateString('he-IL')}` : 'טרם דווח'}</div></div>
+        ${cal ? '<div class="small muted">תצוגה קלנדרית בלבד</div>' : `${periodRange(mk) ? `<div class="small muted">${periodRange(mk)}</div>` : ''}
+        <div class="small ${meta && meta.submittedAt ? '' : 'muted'}">${meta && meta.submittedAt ? `✅ דווח ב-${new Date(meta.submittedAt).toLocaleDateString('he-IL')}` : 'טרם דווח'}</div>`}</div>
       <button data-act="month-prev" aria-label="חודש קודם">‹</button>
     </div>
-    <div class="card">${statsHTML(st)}</div>
+    ${cal ? `<div class="card"><div class="stats">${calStats.map(([l, v]) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
+      <p class="small muted" style="margin:8px 0 0">החישובים, ההגשה והיתרות נעשים לפי חודש שכר. כאן רק סכום הימים של החודש הקלנדרי.</p></div>`
+      : `<div class="card">${statsHTML(st)}</div>`}
     <div class="days">${rows}</div>
     <div class="card" style="margin-top:12px">
       <h2>מקרא</h2>
@@ -413,10 +453,10 @@ function renderSheet() {
         <div><span class="sw" style="background:var(--sick)"></span>🤒 מחלה</div>
       </div>
     </div>
-    <div class="row" style="margin-top:4px">
+    ${cal ? '' : `<div class="row" style="margin-top:4px">
       <button class="btn sec grow" data-act="copy-month">📋 העתק כטקסט</button>
       <button class="btn sec grow" data-act="csv-month">⬇️ CSV</button>
-    </div>`;
+    </div>`}`;
 }
 
 // ---------- Day editor ----------
@@ -508,6 +548,20 @@ function openForgot() {
   $('#modal-body [data-close]').onclick = closeModal;
 }
 
+// The deadline changes every month (payroll announces it by email), so it is set per pay month here.
+function openDeadline(mk) {
+  const own = S.months[mk] && S.months[mk].deadline;
+  modal(`<h2>מועד הגשה · ${monthLabel(mk)}</h2>
+    <p class="muted small">התאריך שבו צריך להגיש את דוח השעות לחודש הזה. ההתראה במסך הבית מופיעה 5 ימים לפני.</p>
+    <label class="f">תאריך הגשה<input type="date" id="dlDate" value="${deadlineKey(mk)}"></label>
+    <div class="row"><button class="btn grow" id="dlGo">שמור</button>
+      ${own ? `<button class="btn sec" id="dlReset">ברירת מחדל (${S.settings.deadlineDay} לחודש)</button>` : ''}
+      <button class="btn sec" data-close>ביטול</button></div>`);
+  $('#dlGo').onclick = () => { const v = $('#dlDate').value; if (!v) return; snapshot(); monthMeta(mk).deadline = v; save(); closeModal(); render(); toast('מועד ההגשה עודכן', true); };
+  if (own) $('#dlReset').onclick = () => { snapshot(); delete S.months[mk].deadline; save(); closeModal(); render(); toast('חזר לברירת המחדל', true); };
+  $('#modal-body [data-close]').onclick = closeModal;
+}
+
 // ---------- Finish report wizard ----------
 let finishSel = {}; // בחירות זמניות בשלבי האשף
 
@@ -546,7 +600,7 @@ function renderFinish() {
     <div class="monthnav">
       <button data-act="month-next" aria-label="חודש הבא">›</button>
       <div style="text-align:center"><h2>סיום דיווח · ${monthLabel(mk)}</h2>
-      <div class="small muted">מועד הגשה: ${S.settings.deadlineDay}/${+mk.slice(5)}</div></div>
+      <div class="small muted">${periodRange(mk) ? periodRange(mk) + ' · ' : ''}<button class="linkbtn small" data-act="edit-deadline">מועד הגשה: ${dayLabel(deadlineKey(mk))} ✏️</button></div></div>
       <button data-act="month-prev" aria-label="חודש קודם">‹</button>
     </div>
     ${sub ? `<div class="alert good"><span>✅</span><div class="grow">החודש סומן כדווח ב-${new Date(S.months[mk].submittedAt).toLocaleString('he-IL')}.
@@ -672,7 +726,7 @@ function monthText(mk) {
     if (r.start) return `${dl} ${r.start}-${r.end}${r.type !== 'work' ? ' ' + TYPES[r.type].label : ''}${r.note ? ' (' + r.note + ')' : ''}`;
     return `${dl} ${TYPES[r.type].label}`;
   });
-  return `דוח שעות ${monthLabel(mk)}\n${lines.join('\n')}\n\nסה"כ: ${fmtH(st.rep)} שעות (${dec(st.rep)}), ${st.repDays} ימים\nשכר: ${fmtMoney(st.salaryRep)}`;
+  return `דוח שעות ${monthLabel(mk)}${periodRange(mk) ? ` (${periodRange(mk)})` : ''}\n${lines.join('\n')}\n\nסה"כ: ${fmtH(st.rep)} שעות (${dec(st.rep)}), ${st.repDays} ימים\nשכר: ${fmtMoney(st.salaryRep)}`;
 }
 function download(name, text, type) {
   const blob = new Blob([text], { type: type || 'application/octet-stream' });
@@ -763,11 +817,13 @@ function renderSettings() {
       <div class="grid2">
         <label class="f">שכר לשעה (₪)<input type="number" step="0.01" id="sRate" value="${s.rate}"></label>
         <label class="f">מקסימום שעות ביום<input type="number" step="0.25" id="sMax" value="${s.maxDaily / 60}"></label>
-        <label class="f">יום הגשת הדוח בחודש<input type="number" min="1" max="31" id="sDead" value="${s.deadlineDay}"></label>
+        <label class="f">מועד הגשה רגיל (יום בחודש)<input type="number" min="1" max="31" id="sDead" value="${s.deadlineDay}"></label>
         <label class="f">עיגול בפיזור (דקות)<select id="sRound">${[1, 5, 10, 15, 30].map(v => `<option ${v === s.round ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <label class="f">שעת התחלה רגילה<input type="time" id="sStart" value="${s.defStart}"></label>
         <label class="f">שעת סיום רגילה<input type="time" id="sEnd" value="${s.defEnd}"></label>
       </div>
+      <label class="f">יום תחילת חודש שכר<input type="number" min="1" max="28" id="sPStart" value="${s.periodStart}"></label>
+      <p class="small muted" style="margin:0 0 8px">כל החישובים לפי חודש שכר. עם 24: יולי = 24/6–23/7 (לפי החודש שבו נכנס השכר). 1 = חודש קלנדרי. תצוגה קלנדרית זמינה בגיליון.</p>
       <div class="small muted" style="margin-bottom:4px">ימי עבודה</div>
       <div class="wd">${WEEKDAYS.map((w, n) => `<label><input type="checkbox" data-wd="${n}" ${s.workdays.includes(n) ? 'checked' : ''}>${w}</label>`).join('')}</div>
       <label class="f" style="margin-top:10px">ערכת צבעים<select id="sTheme">
@@ -812,9 +868,11 @@ function saveSettings() {
   s.defEnd = $('#sEnd').value || s.defEnd;
   s.workdays = [...document.querySelectorAll('[data-wd]')].filter(c => c.checked).map(c => +c.dataset.wd);
   s.theme = $('#sTheme').value;
+  s.periodStart = Math.min(28, Math.max(1, +$('#sPStart').value || 1));
   s.vacQuota = +$('#sVacQ').value || 0;
   s.vacExtra = { ...(s.vacExtra || {}), [todayKey().slice(0, 4)]: +$('#sVacX').value || 0 };
   monthMeta(viewMonth).openingAdj = Math.round((+$('#sAdj').value || 0) * 60);
+  viewMonth = monthKey(todayKey());
   save(); render(); toast('ההגדרות נשמרו', true);
 }
 
@@ -854,6 +912,8 @@ const HELP_SECTIONS = {
   settings: ['⚙️ הגדרות — פעם אחת בהתחלה', `
     <ul>
       <li>ממלאים <b>שכר לשעה</b>, <b>יום הגשת הדוח</b>, <b>שעות רגילות</b> ו<b>ימי חופש בשנה</b> ← "שמור הגדרות".</li>
+      <li><b>חודש שכר</b>: מה-24 עד ה-23, לפי החודש שבו נכנס השכר (יולי = 24/6–23/7). כל החישובים לפיו. בגיליון אפשר לעבור ל"קלנדרי" לצפייה בלבד.</li>
+      <li><b>מועד הגשה</b> משתנה כל חודש? מעדכנים אותו ב"סיום דיווח" (לחיצה על "מועד הגשה ✏️").</li>
       <li>השעות רשומות בוואטסאפ? <b>💬 ייבוא היסטוריה מוואטסאפ</b> ומדביקים את הצ'אט.</li>
       <li>המידע נשמר רק בטלפון. כדאי לעשות <b>💾 גיבוי</b> מדי פעם.</li>
     </ul>`],
@@ -899,8 +959,19 @@ document.addEventListener('click', ev => {
     case 'add-day': openAddDay(); break;
     case 'fix-forgot': openForgot(); break;
     case 'undo': undo(); document.getElementById('toast').hidden = true; break;
-    case 'month-prev': viewMonth = addMonths(viewMonth, -1); finishSel = {}; render(); break;
-    case 'month-next': viewMonth = addMonths(viewMonth, 1); finishSel = {}; render(); break;
+    case 'month-prev': case 'month-next': {
+      const n = act === 'month-next' ? 1 : -1;
+      // On the sheet's calendar view the arrows move the calendar month, otherwise the pay month.
+      if (location.hash.startsWith('#sheet') && S.settings.sheetView === 'calendar' && periodStart() > 1) calMonth = addMonths(calMonth, n);
+      else { viewMonth = addMonths(viewMonth, n); finishSel = {}; }
+      render(); break;
+    }
+    case 'view-pay': case 'view-cal':
+      S.settings.sheetView = act === 'view-cal' ? 'calendar' : 'pay';
+      // Current pay month → today's calendar month; any other pay month → its namesake calendar month.
+      if (act === 'view-cal') calMonth = viewMonth === monthKey(todayKey()) ? todayKey().slice(0, 7) : viewMonth;
+      save(); render(); break;
+    case 'edit-deadline': openDeadline(viewMonth); break;
     case 'copy-month': copyText(monthText(viewMonth)); break;
     case 'csv-month': {
       const rows = monthRows(viewMonth);
@@ -925,7 +996,7 @@ $('#modal').addEventListener('click', ev => { if (ev.target.id === 'modal') clos
 window.addEventListener('hashchange', () => { if ((location.hash || '#home') === '#home') viewMonth = monthKey(todayKey()); render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#modal').hidden) render(); });
 
-viewMonth = monthKey(todayKey());
+viewMonth = monthKey(todayKey()); calMonth = todayKey().slice(0, 7);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 render();
 // First launch only: show the guide once. Users who imported/entered data before this feature existed skip it.
