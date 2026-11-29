@@ -21,7 +21,8 @@ const TYPES = {
   work: { label: 'עבודה', icon: '💼' },
   vacation: { label: 'חופש', icon: '🏖️' },
   sick: { label: 'מחלה', icon: '🤒' },
-  holiday: { label: 'חג', icon: '🕎' },
+  holiday: { label: 'חג בתשלום', icon: '🕎' },        // חג על חשבון המערכת, משולם (למשל יום בחירות)
+  holidayUnpaid: { label: 'חג ללא תשלום', icon: '🚫' }, // חג על חשבון המערכת שלא משולם. אם חותמים עליו חופש — מסמנים "חופש"
 };
 const WEEKDAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -170,7 +171,7 @@ function vacYear(y) {
 }
 
 function monthStats(mk, days = monthDays(mk)) {
-  const st = { actual: 0, rep: 0, workDays: 0, repDays: 0, vacation: 0, sick: 0, holiday: 0, over: 0, repOver: 0,
+  const st = { actual: 0, rep: 0, workDays: 0, repDays: 0, vacation: 0, sick: 0, holiday: 0, holidayUnpaid: 0, over: 0, repOver: 0,
     drift: 0, driftDays: 0, planned: 0, remainingWorkdays: 0, missing: 0, live: 0 };
   for (const k of days) {
     const i = dayInfo(k);
@@ -185,7 +186,8 @@ function monthStats(mk, days = monthDays(mk)) {
     if (i.flags.includes('missing')) st.missing++;
     if ((i.future || (i.today && !i.actual)) && i.isWorkday && (!i.type || i.type === 'work')) st.remainingWorkdays++;
   }
-  st.vacPay = st.vacation * vacDayMin() / 60 * S.settings.rate;
+  // Paid days off: vacation (deducted from the yearly balance) and paid holidays (not deducted), each worth a regular day.
+  st.vacPay = (st.vacation + st.holiday) * vacDayMin() / 60 * S.settings.rate;
   st.salaryActual = (st.actual + st.live) / 60 * S.settings.rate + st.vacPay;
   st.salaryRep = st.rep / 60 * S.settings.rate + st.vacPay;
   st.vacYear = vacYear(mk.slice(0, 4));
@@ -293,7 +295,9 @@ function statsHTML(st, compact) {
     ['שכר לפי דיווח', fmtMoney(st.salaryRep)],
     ['ממוצע ליום', fmtH(st.avg)],
     ['ימי חופש (בתשלום)', st.vacation],
-    ['שכר חופשה', fmtMoney(st.vacPay)],
+    ['ימי חג בתשלום', st.holiday],
+    ['ימי חג ללא תשלום', st.holidayUnpaid],
+    ['שכר חופש וחג', fmtMoney(st.vacPay)],
     ['ימי מחלה (ללא תשלום)', st.sick],
     ['ימים מעל ' + fmtH(S.settings.maxDaily), st.over],
     ['שעות עתידיות שדווחו', fmtH(st.planned)],
@@ -387,7 +391,8 @@ function badgesHTML(i) {
   const b = []; const f = new Set(i.flags); const d = i.d;
   if (f.has('active')) b.push(`<span class="badge b-active">⏳ בעבודה</span>`);
   if (f.has('vacation')) b.push(`<span class="badge b-off">🏖️ חופש</span>`);
-  if (f.has('holiday')) b.push(`<span class="badge b-off">🕎 חג</span>`);
+  if (f.has('holiday')) b.push(`<span class="badge b-off">🕎 חג בתשלום</span>`);
+  if (f.has('holidayUnpaid')) b.push(`<span class="badge b-planned">🚫 חג ללא תשלום</span>`);
   if (f.has('sick')) b.push(`<span class="badge b-sick">🤒 מחלה</span>`);
   if (f.has('repOver')) b.push(`<span class="badge b-warn">🔺 דיווח מעל ${fmtH(S.settings.maxDaily)}</span>`);
   else if (f.has('over')) b.push(`<span class="badge b-warn">🔺 בפועל ${fmtH(i.actual)}</span>`);
@@ -449,7 +454,8 @@ function renderSheet() {
         <div><span class="sw" style="background:var(--deficit)"></span>⬇️ עבדת פחות מהדיווח</div>
         <div><span class="sw" style="background:var(--planned)"></span>🕒 דיווח עתידי</div>
         <div><span class="sw" style="background:var(--shift)"></span>↪️ שעות שהועברו</div>
-        <div><span class="sw" style="background:var(--off)"></span>🏖️ חופש / חג</div>
+        <div><span class="sw" style="background:var(--off)"></span>🏖️ חופש / 🕎 חג בתשלום</div>
+        <div><span class="sw" style="background:var(--planned)"></span>🚫 חג ללא תשלום</div>
         <div><span class="sw" style="background:var(--sick)"></span>🤒 מחלה</div>
       </div>
     </div>
@@ -468,7 +474,7 @@ function openDayEditor(k) {
     const i = { actual: actualMin(d), rep: repMin(d) };
     modal(`
       <h2>${dayLabel(k)} ${submitted ? '<span class="badge b-ok">החודש דווח</span>' : ''}</h2>
-      <div class="seg">${Object.entries(TYPES).map(([t, v]) => `<button data-type="${t}" class="${d.type === t ? 'on' : ''}">${v.icon} ${v.label}</button>`).join('')}</div>
+      <div class="seg typeseg">${Object.entries(TYPES).map(([t, v]) => `<button data-type="${t}" class="${d.type === t ? 'on' : ''}">${v.icon} ${v.label}</button>`).join('')}</div>
       <h3>שעות בפועל ${i.actual ? `(${fmtH(i.actual)})` : ''}</h3>
       <div id="sessList">${d.sessions.map((s, n) => `<div class="sess">
           <input class="inp" type="time" data-s="${n}" data-f="in" value="${s.in}">
@@ -889,6 +895,7 @@ const HELP_SECTIONS = {
     <ul>
       <li>🏖️ <b>יום חופש</b>: משולם ויורד מיתרת החופש השנתית.</li>
       <li>🤒 <b>מחלה</b>: נספר, בלי תשלום.</li>
+      <li>🕎 <b>חג בתשלום</b> / 🚫 <b>חג ללא תשלום</b>: מסמנים בעריכת היום (✏️ או ➕). חג בתשלום משולם ולא יורד מהיתרה. חתמת חופש על חג ללא תשלום? מסמנים "חופש".</li>
       <li>✏️ <b>עריכת היום</b>: שכחת ללחוץ או לחצת בשעה לא נכונה.</li>
       <li>➕ <b>הוספת יום</b>: הוספה או תיקון של יום קודם.</li>
       <li>↩️ <b>ביטול פעולה</b>: לחצת בטעות.</li>

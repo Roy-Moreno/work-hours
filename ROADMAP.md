@@ -60,7 +60,7 @@
 - Why: Payroll months run 24th → 23rd and are named by when salary arrives (July pay = 24/6–23/7). Report deadline changes every month.
 - How: All calculations by pay period (`periodStart`, default 24; 1 = calendar). Sheet has a view-only calendar toggle. Deadline set per month from the Finish screen; Settings day is the fallback.
 
-**Status:** In Progress
+**Status:** Done
 
 **Tasks**
 - [x] Period-aware month helpers + deadline by real date
@@ -68,7 +68,21 @@
 - [x] Calendar as sheet view only (no effect on calculations)
 - [x] Per-month deadline (Finish header + home alert)
 - [x] Help + README
-- [ ] Commit and push to Pages
+- [x] Commit and push to Pages
 
 **Caution**
 - Changing `periodStart` re-buckets days; submitted flags stay keyed by month name. Set it once.
+
+## FEATURE: Paid / unpaid holidays
+
+**Summary**
+- Why: System holidays can be paid (e.g. election day) or unpaid; vacation can be signed on unpaid ones.
+- How: Day types "חג בתשלום" (paid, not deducted) and "חג ללא תשלום"; vacation on a holiday = mark "חופש". Marked manually monthly per payroll email.
+
+**Status:** Done
+
+**Tasks**
+- [x] Split holiday type, pay paid holidays at regular-day hours
+- [x] Stats, badges, legend, editor
+- [x] Help + README
+- [x] Commit and push to Pages

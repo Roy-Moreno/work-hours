@@ -177,6 +177,7 @@ main { max-width: 720px; margin: 0 auto; padding: 14px 16px; }
 .day.planned { border-inline-start-color: var(--planned); border-style: dashed; border-inline-start-style: solid; }
 .day.vacation, .day.holiday { border-inline-start-color: var(--off); background: var(--off-bg); }
 .day.sick { border-inline-start-color: var(--sick); background: var(--sick-bg); }
+.day.holidayUnpaid { border-inline-start-color: var(--planned); background: var(--planned-bg); }
 .day.active { border-inline-start-color: var(--active); background: var(--active-bg); }
 .day.empty { border-inline-start-color: var(--line); }
 
@@ -214,6 +215,7 @@ input[type="time"], input[type="date"] { min-height: 42px; }
 .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--bg); padding: 4px; border-radius: 12px; margin-bottom: 12px; }
 .seg button { border: 0; border-radius: 9px; padding: 8px 2px; background: none; cursor: pointer; font-size: .85rem; }
 .seg button.on { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.15); font-weight: 700; }
+.seg.typeseg { grid-template-columns: repeat(3, 1fr); } /* 5 day types → 2 rows */
 .seg.viewseg { grid-template-columns: 1fr 1fr; max-width: 320px; margin: 0 auto 10px; }
 .wd { display: flex; gap: 4px; flex-wrap: wrap; }
 .wd label { display: flex; align-items: center; gap: 3px; background: var(--bg); padding: 6px 8px; border-radius: 8px; font-size: .85rem; }
