@@ -163,6 +163,8 @@ main { max-width: 720px; margin: 0 auto; padding: 14px 16px; }
 .monthnav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .monthnav h2 { margin: 0; font-size: 1.15rem; }
 .monthnav button { font-size: 1.3rem; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); cursor: pointer; }
+/* Text links inside the header (deadline) must not inherit the round arrow-button look */
+.monthnav .linkbtn { font-size: .8rem; width: auto; height: auto; border: 0; border-radius: 0; background: none; padding: 2px 4px; }
 
 /* Day rows */
 .days { display: flex; flex-direction: column; gap: 6px; }
@@ -257,3 +259,9 @@ table.rep tfoot td { font-weight: 700; }
 .toast[hidden] { display: none; }
 .toast button { background: none; border: 0; color: #5eead4; font-weight: 700; cursor: pointer; }
 pre.out { white-space: pre-wrap; background: var(--bg); padding: 10px; border-radius: 10px; font-size: .8rem; max-height: 260px; overflow: auto; direction: rtl; }
+
+/* Finish step 1: per-day start/end for future days */
+.futrow input[type="time"] { width: auto; min-width: 0; flex: 0 1 88px; height: auto; padding: 6px 2px; font-size: 14px; }
+.futrow .grow { white-space: nowrap; flex: 1 0 auto; }
+.futrow .fh { flex: none; min-width: 38px; text-align: left; }
+.futrow.off .grow, .futrow.off .fh { opacity: .5; }

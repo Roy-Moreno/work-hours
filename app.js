@@ -603,6 +603,11 @@ function renderFinish() {
     return list.filter(x => finishSel[group][x.k]);
   };
   const futSel = selFor('fut', futureEmpty, () => true);
+  // Step 1 times: global pair + per-day pair. A day follows the global pair until edited by hand (own).
+  const futG = finishSel.futG = finishSel.futG || { s: S.settings.defStart, e: S.settings.defEnd };
+  const futT = finishSel.futT = finishSel.futT || {};
+  futureEmpty.forEach(i => { if (!futT[i.k]) futT[i.k] = { s: futG.s, e: futG.e, own: false }; });
+  const futMin = list => list.reduce((a, i) => a + dur(futT[i.k].s, futT[i.k].e), 0);
   const carrySel = selFor('carry', carryTargets, x => x.i.future || x.i.today);
   const overSel = selFor('over', overTargets, () => true);
   const carryPlan = carry > 0 ? allocate(carry, carrySel, unit) : allocate(-carry, carrySel, unit);
@@ -610,6 +615,14 @@ function renderFinish() {
 
   const chk = (group, i, extra) => `<label class="chk"><input type="checkbox" data-g="${group}" data-k="${i.k}" ${finishSel[group][i.k] ? 'checked' : ''}>
     <span class="grow">${dayLabel(i.k)} ${i.future ? '<span class="badge b-planned">עתידי</span>' : ''}</span><span class="small muted">${extra || ''}</span></label>`;
+
+  const futRow = i => { const t = futT[i.k]; const on = finishSel.fut[i.k];
+    return `<div class="chk futrow ${on ? '' : 'off'}" data-fk="${i.k}">
+      <input type="checkbox" data-g="fut" data-k="${i.k}" ${on ? 'checked' : ''} aria-label="${dayLabel(i.k)}">
+      <span class="grow">${dayLabel(i.k)}${t.own ? ' <span class="small muted">✏️</span>' : ''}</span>
+      <input type="time" data-ft="s" value="${t.s}" ${on ? '' : 'disabled'} aria-label="התחלה">
+      <input type="time" data-ft="e" value="${t.e}" ${on ? '' : 'disabled'} aria-label="סיום">
+      <span class="small muted fh">${fmtH(dur(t.s, t.e))}</span></div>`; };
 
   const reported = days.filter(i => i.d && i.d.rep);
   view().innerHTML = `
@@ -625,10 +638,11 @@ function renderFinish() {
     <div class="card ${futureEmpty.length ? '' : 'done-step'}">
       <h2><span class="step">1</span>דיווח שעות עתידיות</h2>
       ${futureEmpty.length ? `<p class="small muted">ימי עבודה שעוד לא הגיעו ואין להם דיווח. סמן אילו לדווח מראש:</p>
-        <div class="grid2"><label class="f">התחלה<input type="time" id="futS" value="${S.settings.defStart}"></label>
-        <label class="f">סיום<input type="time" id="futE" value="${S.settings.defEnd}"></label></div>
-        ${futureEmpty.map(i => chk('fut', i)).join('')}
-        <button class="btn block" data-act="fill-future" ${futSel.length ? '' : 'disabled'} style="margin-top:8px">מלא ${futSel.length} ימים</button>`
+        <div class="grid2"><label class="f">התחלה (לכולם)<input type="time" id="futS" value="${futG.s}"></label>
+        <label class="f">סיום (לכולם)<input type="time" id="futE" value="${futG.e}"></label></div>
+        <p class="small muted">אפשר לשנות שעות לכל יום בנפרד. יום ששינית ידנית לא יושפע מהשעות שלמעלה.</p>
+        ${futureEmpty.map(i => futRow(i)).join('')}
+        <button class="btn block" data-act="fill-future" ${futSel.length ? '' : 'disabled'} style="margin-top:8px">מלא ${futSel.length} ימים · ${fmtH(futMin(futSel))}</button>`
       : '<p class="small muted">✓ אין ימים עתידיים ללא דיווח.</p>'}
     </div>
 
@@ -680,15 +694,30 @@ function renderFinish() {
     </div>` : ''}`;
 
   view().querySelectorAll('input[data-g]').forEach(inp => inp.onchange = () => { finishSel[inp.dataset.g][inp.dataset.k] = inp.checked; renderFinish(); });
+  const futBtn = view().querySelector('[data-act="fill-future"]');
+  const refreshFut = () => {
+    view().querySelectorAll('.futrow').forEach(r => { const t = futT[r.dataset.fk];
+      r.querySelector('[data-ft="s"]').value = t.s; r.querySelector('[data-ft="e"]').value = t.e;
+      r.querySelector('.fh').textContent = fmtH(dur(t.s, t.e)); });
+    if (futBtn) futBtn.textContent = `מלא ${futSel.length} ימים · ${fmtH(futMin(futSel))}`;
+  };
+  ['s', 'e'].forEach(f => { const g = $(f === 's' ? '#futS' : '#futE'); if (!g) return;
+    g.oninput = () => { if (!g.value) return; futG[f] = g.value;
+      futureEmpty.forEach(i => { if (!futT[i.k].own) futT[i.k][f] = g.value; }); refreshFut(); }; });
+  view().querySelectorAll('.futrow input[type="time"]').forEach(inp => inp.oninput = () => {
+    if (!inp.value) return; const t = futT[inp.closest('.futrow').dataset.fk];
+    t[inp.dataset.ft] = inp.value; t.own = true; refreshFut(); });
   view()._plans = { futSel, carrySel, carryPlan, carry, overDays, overPlan, max };
 }
 
 function finishAction(act) {
   const mk = viewMonth; const p = view()._plans;
   if (act === 'fill-future') {
-    const s = $('#futS').value, e = $('#futE').value; if (!s || !e) return;
+    const futT = finishSel.futT || {};
     snapshot();
-    p.futSel.forEach(i => { const d = ensureDay(i.k); d.rep = { s, e }; d.repManual = true; });
+    // Each day gets its own pair (global pair unless edited per day).
+    p.futSel.forEach(i => { const t = futT[i.k]; if (!t || !t.s || !t.e) return;
+      const d = ensureDay(i.k); d.rep = { s: t.s, e: t.e }; d.repManual = true; });
     finishSel = {}; save(); render(); toast(`דווחו ${p.futSel.length} ימים עתידיים`, true);
   } else if (act === 'apply-carry') {
     snapshot();
@@ -920,7 +949,7 @@ const HELP_SECTIONS = {
   finish: ['✅ סיום דיווח — פעם בחודש', `
     <p class="small muted">כשמתקרב מועד ההגשה מופיעה התראה. עוברים מלמעלה למטה; שלב שלא רלוונטי פשוט לא מופיע או שמדלגים עליו.</p>
     <ol>
-      <li><b>שעות עתידיות</b>: ממלאים את הימים שעוד לא קרו עד סוף החודש.</li>
+      <li><b>שעות עתידיות</b>: ממלאים את הימים שעוד לא קרו עד סוף החודש. השעות שלמעלה חלות על כולם, ואפשר לשנות התחלה וסיום לכל יום בנפרד.</li>
       <li><b>יתרה מהחודש הקודם</b>: רק אם יש.</li>
       <li><b>פיזור שעות מעל 8</b>: רק אם היו ימים ארוכים.</li>
       <li><b>📋 העתק</b> ← מדביקים במערכת השכר ← <b>✅ סמן שהדוח הוגש</b>.</li>

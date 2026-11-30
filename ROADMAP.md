@@ -15,7 +15,7 @@
 - [x] Make repo public
 - [x] Enable Pages on `main`
 - [ ] Install app on phone and smoke-test
-- [ ] Remove stray nested `work-hours/` duplicate folder
+- [x] Remove stray nested `work-hours/` duplicate folder
 
 **Caution**
 - `sw.js` is network-first, so online phones get updates on next load; bump `CACHE` (`wh-v1`) only when the asset list changes.
@@ -93,10 +93,25 @@
 - Why: Deadline moves every month; user wants it obvious on home and in the sheet.
 - How: Strip with date + days left (violet → orange ≤5 days → red late → green done) on home and sheet; deadline day framed violet with badge.
 
-**Status:** In Progress
+**Status:** Done
 
 **Tasks**
 - [x] Strip on home + sheet, replaces 5-day alert
 - [x] Highlight deadline day in sheet (pay + calendar views)
 - [x] Legend, help, README
+- [x] Commit and push to Pages
+
+## FEATURE: Per-day times for future days
+
+**Summary**
+- Why: Planned hours differ per day (e.g. 5h Sunday, 6.5h Monday); step 1 of Finish only had one start/end for all days.
+- How: Each future-day row gets its own start/end + hours. Global start/end stay and update every row not edited by hand; button shows days + total hours.
+
+**Status:** In Progress
+
+**Tasks**
+- [x] Per-day start/end in Finish step 1
+- [x] Global pair keeps applying to rows not edited by hand
+- [x] Fix Finish header deadline link inheriting round-button style
+- [x] Help + README
 - [ ] Commit and push to Pages
