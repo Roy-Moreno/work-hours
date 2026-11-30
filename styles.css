@@ -17,6 +17,7 @@
   --off: #0e7490;    --off-bg: #cffafe;
   --sick: #a16207;   --sick-bg: #fef9c3;
   --active: #15803d; --active-bg: #bbf7d0;
+  --deadline: #7c3aed; --deadline-bg: #ede9fe;
   --radius: 14px;
   color-scheme: light;
 }
@@ -27,7 +28,7 @@
     --ok-bg: #14301f; --warn-bg: #3a2210; --deficit-bg: #3b1616; --surplus-bg: #14254a;
     --planned-bg: #1e2833; --shift-bg: #2e1a44; --off-bg: #0d3038; --sick-bg: #3a3210; --active-bg: #123821;
     --ok: #4ade80; --warn: #fb923c; --deficit: #f87171; --surplus: #60a5fa; --planned: #94a3b8;
-    --shift: #c084fc; --off: #22d3ee; --sick: #facc15; --active: #4ade80;
+    --shift: #c084fc; --off: #22d3ee; --deadline: #a78bfa; --deadline-bg: #2a1f4a; --sick: #facc15; --active: #4ade80;
     color-scheme: dark;
   }
 }
@@ -37,7 +38,7 @@
   --ok-bg: #14301f; --warn-bg: #3a2210; --deficit-bg: #3b1616; --surplus-bg: #14254a;
   --planned-bg: #1e2833; --shift-bg: #2e1a44; --off-bg: #0d3038; --sick-bg: #3a3210; --active-bg: #123821;
   --ok: #4ade80; --warn: #fb923c; --deficit: #f87171; --surplus: #60a5fa; --planned: #94a3b8;
-  --shift: #c084fc; --off: #22d3ee; --sick: #facc15; --active: #4ade80;
+  --shift: #c084fc; --off: #22d3ee; --deadline: #a78bfa; --deadline-bg: #2a1f4a; --sick: #facc15; --active: #4ade80;
   color-scheme: dark;
 }
 
@@ -140,6 +141,15 @@ main { max-width: 720px; margin: 0 auto; padding: 14px 16px; }
 .alert.good { background: var(--ok-bg); color: var(--ok); }
 .alert b { color: inherit; }
 
+/* Report-deadline strip (home + sheet) and the deadline day in the sheet */
+.dlbox { border-radius: 12px; padding: 8px 12px; margin-bottom: 10px; display: flex; gap: 10px; align-items: flex-start;
+  border: 2px solid var(--deadline); background: var(--deadline-bg); color: var(--text); font-size: .92rem; }
+.dlbox .grow { min-width: 0; }
+.dlbox .linkbtn { padding: 2px 0; margin-inline-end: 10px; }
+.dlbox.soon { border-color: var(--warn); background: var(--warn-bg); }
+.dlbox.late { border-color: var(--deficit); background: var(--deficit-bg); }
+.dlbox.done { border-color: var(--ok); background: var(--ok-bg); padding: 6px 12px; }
+
 /* Stats */
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 @media (min-width: 520px) { .stats { grid-template-columns: repeat(3, 1fr); } }
@@ -170,6 +180,7 @@ main { max-width: 720px; margin: 0 auto; padding: 14px 16px; }
 .day .h small { display: block; font-weight: 500; font-size: .75rem; }
 .day.weekend { opacity: .6; }
 .day.today { outline: 2px solid var(--brand); outline-offset: 1px; }
+.day.deadline { box-shadow: inset 0 0 0 2px var(--deadline); } /* inset so it coexists with today's outline */
 .day.ok { border-inline-start-color: var(--ok); }
 .day.warn { border-inline-start-color: var(--warn); background: var(--warn-bg); }
 .day.deficit { border-inline-start-color: var(--deficit); background: var(--deficit-bg); }
@@ -193,6 +204,7 @@ main { max-width: 720px; margin: 0 auto; padding: 14px 16px; }
 .b-active { background: var(--active-bg); color: var(--active); }
 .b-ok { background: var(--ok-bg); color: var(--ok); }
 .day.warn .badge, .day.deficit .badge, .day.surplus .badge { background: var(--card); }
+.b-deadline, .day .badge.b-deadline { background: var(--deadline); color: var(--deadline-bg); } /* after the rule above so it keeps its colour on coloured days */
 
 .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: .82rem; }
 .legend div { display: flex; gap: 6px; align-items: center; }

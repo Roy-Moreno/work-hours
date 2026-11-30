@@ -315,15 +315,8 @@ function alertsHTML(mk) {
       <div><button class="linkbtn" data-act="fix-forgot">הזן שעת יציאה</button></div></div></div>`);
   }
   const st = monthStats(mk);
-  const dk = parseKey(deadlineKey(mk));
-  if (!isSubmitted(mk)) {
-    // Compare real dates: in academic mode the period's deadline can fall in the next calendar month.
-    const left = Math.round((dk - parseKey(t)) / 86400000);
-    if (left >= 0 && left <= 5) out.push(`<div class="alert warn"><span>📅</span><div class="grow">${left === 0 ? 'היום' : `בעוד ${left} ימים`} (${dk.getDate()}/${dk.getMonth() + 1}) צריך להגיש את דוח השעות.
-      <div><a class="linkbtn" href="#finish">לסיום דיווח ←</a> <button class="linkbtn" data-act="edit-deadline">שנה תאריך</button></div></div></div>`);
-    else if (left < 0) out.push(`<div class="alert bad"><span>📅</span><div class="grow">עבר מועד הדיווח (${dk.getDate()}/${dk.getMonth() + 1}) והחודש עדיין לא סומן כ"דווח".
-      <div><a class="linkbtn" href="#finish">לסיום דיווח ←</a></div></div></div>`);
-  } else if (st.driftDays) {
+  // Deadline itself is shown by the always-visible strip (deadlineHTML) — no duplicate alert here.
+  if (isSubmitted(mk) && st.driftDays) {
     out.push(`<div class="alert info"><span>↕️</span><div class="grow">מאז ההגשה יש ${st.driftDays} ימים שבהם בפועל ≠ דיווח (סה״כ <b>${fmtH(st.drift, true)}</b>). זה יועבר לחודש הבא.
       <div><a class="linkbtn" href="#sheet">לגיליון ←</a></div></div></div>`);
   }
@@ -344,6 +337,7 @@ function renderHome() {
   const offToday = d && d.type !== 'work';
   view().innerHTML = `
     ${alertsHTML(mk)}
+    ${deadlineHTML(mk)}
     <div class="card">
       <div class="clock-wrap">
         ${offToday ? `<div class="alert good" style="width:100%"><span>${TYPES[d.type].icon}</span><div class="grow">היום מסומן כ<b>${TYPES[d.type].label}</b>
@@ -387,6 +381,17 @@ function renderHome() {
   tick(); timerHandle = setInterval(tick, 15000);
 }
 
+// Report-deadline strip for a pay month: date, days left, edit + link to the finish wizard.
+function deadlineHTML(mk) {
+  const k = deadlineKey(mk); const dk = parseKey(k);
+  if (isSubmitted(mk)) return `<div class="dlbox done"><span>✅</span><div class="grow">${monthLabel(mk)} דווח</div></div>`;
+  const left = Math.round((dk - parseKey(todayKey())) / 86400000);
+  const when = left > 1 ? `בעוד ${left} ימים` : left === 1 ? 'מחר' : left === 0 ? '<b>היום!</b>' : `<b>עבר לפני ${-left} ימים</b>`;
+  return `<div class="dlbox ${left < 0 ? 'late' : left <= 5 ? 'soon' : ''}"><span>📤</span>
+    <div class="grow">להגיש דיווח עד <b>${dayLabel(k)}</b> · ${when}
+      <div><a class="linkbtn small" href="#finish">לסיום דיווח ←</a> <button class="linkbtn small" data-act="edit-deadline" data-mk="${mk}">✏️ שנה תאריך</button></div></div></div>`;
+}
+
 function badgesHTML(i) {
   const b = []; const f = new Set(i.flags); const d = i.d;
   if (f.has('active')) b.push(`<span class="badge b-active">⏳ בעבודה</span>`);
@@ -413,17 +418,20 @@ function renderSheet() {
   const days = cal ? calendarDays(mk) : monthDays(mk);
   const st = monthStats(mk, days);
   const meta = cal ? null : S.months[mk];
+  const dlMap = {}; [-1, 0, 1].forEach(n => { const m = addMonths(mk, n); dlMap[deadlineKey(m)] = m; });
   const rows = days.map(k => {
+    const dlOf = dlMap[k];
+    const dlBadge = dlOf ? `<span class="badge b-deadline">📤 ${isSubmitted(dlOf) ? 'מועד הגשה (דווח ✅)' : `להגיש עד היום${cal ? ` · ${monthLabel(dlOf)}` : ''}`}</span>` : '';
     const i = dayInfo(k); const d = i.d; const dt = parseKey(k);
     const weekend = !i.isWorkday && !d;
     const done = d ? d.sessions.filter(s => s.out) : [];
     const lineA = done.length || (S.active && S.active.date === k)
       ? `בפועל: ${done.map(s => `${s.in}–${s.out}`).join(', ')}${S.active && S.active.date === k ? ` ${S.active.in}–…` : ''}` : '';
     const lineB = d && d.rep ? `דווח: ${d.rep.s}–${d.rep.e}` : '';
-    return `<button class="day ${i.cls} ${weekend ? 'weekend' : ''} ${k === t ? 'today' : ''}" data-day="${k}">
+    return `<button class="day ${i.cls} ${weekend ? 'weekend' : ''} ${k === t ? 'today' : ''} ${dlOf ? 'deadline' : ''}" data-day="${k}">
       <div class="d"><b>${dt.getDate()}${!cal && periodStart() > 1 ? `<small>/${dt.getMonth() + 1}</small>` : ''}</b><small>${WEEKDAYS[dt.getDay()]}</small></div>
       <div class="t">${lineA ? `<div>${lineA}</div>` : ''}${lineB ? `<div class="muted">${lineB}</div>` : ''}
-        ${!lineA && !lineB && !badgesHTML(i) ? `<div class="muted">${weekend ? 'סוף שבוע' : '—'}</div>` : ''}${badgesHTML(i)}</div>
+        ${!lineA && !lineB && !badgesHTML(i) && !dlBadge ? `<div class="muted">${weekend ? 'סוף שבוע' : '—'}</div>` : ''}${badgesHTML(i)}${dlBadge ? `<div class="badges">${dlBadge}</div>` : ''}</div>
       <div class="h">${i.actual || i.live ? fmtH(i.actual + (i.live || 0)) : ''}${i.rep && i.rep !== i.actual ? `<small class="muted">דווח ${fmtH(i.rep)}</small>` : ''}</div>
     </button>`;
   }).join('');
@@ -441,6 +449,7 @@ function renderSheet() {
         <div class="small ${meta && meta.submittedAt ? '' : 'muted'}">${meta && meta.submittedAt ? `✅ דווח ב-${new Date(meta.submittedAt).toLocaleDateString('he-IL')}` : 'טרם דווח'}</div>`}</div>
       <button data-act="month-prev" aria-label="חודש קודם">‹</button>
     </div>
+    ${cal ? '' : deadlineHTML(mk)}
     ${cal ? `<div class="card"><div class="stats">${calStats.map(([l, v]) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
       <p class="small muted" style="margin:8px 0 0">החישובים, ההגשה והיתרות נעשים לפי חודש שכר. כאן רק סכום הימים של החודש הקלנדרי.</p></div>`
       : `<div class="card">${statsHTML(st)}</div>`}
@@ -456,6 +465,7 @@ function renderSheet() {
         <div><span class="sw" style="background:var(--shift)"></span>↪️ שעות שהועברו</div>
         <div><span class="sw" style="background:var(--off)"></span>🏖️ חופש / 🕎 חג בתשלום</div>
         <div><span class="sw" style="background:var(--planned)"></span>🚫 חג ללא תשלום</div>
+        <div><span class="sw" style="background:var(--deadline)"></span>📤 מועד הגשת הדיווח</div>
         <div><span class="sw" style="background:var(--sick)"></span>🤒 מחלה</div>
       </div>
     </div>
@@ -920,7 +930,7 @@ const HELP_SECTIONS = {
     <ul>
       <li>ממלאים <b>שכר לשעה</b>, <b>יום הגשת הדוח</b>, <b>שעות רגילות</b> ו<b>ימי חופש בשנה</b> ← "שמור הגדרות".</li>
       <li><b>חודש שכר</b>: מה-24 עד ה-23, לפי החודש שבו נכנס השכר (יולי = 24/6–23/7). כל החישובים לפיו. בגיליון אפשר לעבור ל"קלנדרי" לצפייה בלבד.</li>
-      <li><b>מועד הגשה</b> משתנה כל חודש? מעדכנים אותו ב"סיום דיווח" (לחיצה על "מועד הגשה ✏️").</li>
+      <li><b>מועד הגשה</b>: מופיע בפס סגול "📤 להגיש דיווח עד…" במסך הבית ובגיליון, והיום עצמו מסומן במסגרת סגולה. משתנה כל חודש? "✏️ שנה תאריך".</li>
       <li>השעות רשומות בוואטסאפ? <b>💬 ייבוא היסטוריה מוואטסאפ</b> ומדביקים את הצ'אט.</li>
       <li>המידע נשמר רק בטלפון. כדאי לעשות <b>💾 גיבוי</b> מדי פעם.</li>
     </ul>`],
@@ -978,7 +988,7 @@ document.addEventListener('click', ev => {
       // Current pay month → today's calendar month; any other pay month → its namesake calendar month.
       if (act === 'view-cal') calMonth = viewMonth === monthKey(todayKey()) ? todayKey().slice(0, 7) : viewMonth;
       save(); render(); break;
-    case 'edit-deadline': openDeadline(viewMonth); break;
+    case 'edit-deadline': openDeadline(el.dataset.mk || viewMonth); break;
     case 'copy-month': copyText(monthText(viewMonth)); break;
     case 'csv-month': {
       const rows = monthRows(viewMonth);

@@ -86,3 +86,17 @@
 - [x] Stats, badges, legend, editor
 - [x] Help + README
 - [x] Commit and push to Pages
+
+## FEATURE: Visible report deadline
+
+**Summary**
+- Why: Deadline moves every month; user wants it obvious on home and in the sheet.
+- How: Strip with date + days left (violet → orange ≤5 days → red late → green done) on home and sheet; deadline day framed violet with badge.
+
+**Status:** In Progress
+
+**Tasks**
+- [x] Strip on home + sheet, replaces 5-day alert
+- [x] Highlight deadline day in sheet (pay + calendar views)
+- [x] Legend, help, README
+- [ ] Commit and push to Pages
