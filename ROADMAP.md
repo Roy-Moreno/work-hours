@@ -48,7 +48,7 @@
 - [x] Balance on home + breakdown on sheet
 - [x] Help text updated
 - [x] Commit and push to Pages
-- [ ] Set real yearly quota in phone Settings
+- [x] ~~Set real yearly quota in phone Settings~~ (replaced by monthly accrual)
 
 **Caution**
 - Balance is per calendar year, not employment year. Carried days go in the per-year adjustment field.
@@ -107,11 +107,46 @@
 - Why: Planned hours differ per day (e.g. 5h Sunday, 6.5h Monday); step 1 of Finish only had one start/end for all days.
 - How: Each future-day row gets its own start/end + hours. Global start/end stay and update every row not edited by hand; button shows days + total hours.
 
-**Status:** In Progress
+**Status:** Done
 
 **Tasks**
 - [x] Per-day start/end in Finish step 1
 - [x] Global pair keeps applying to rows not edited by hand
 - [x] Fix Finish header deadline link inheriting round-button style
 - [x] Help + README
+- [x] Commit and push to Pages
+
+## FEATURE: Monthly vacation accrual
+
+**Summary**
+- Why: Real policy is 0 days at year start, +1 per month, unused days carry over. Yearly quota model didn't fit.
+- How: Settings: balance from payslip + "as of end of" pay month + monthly accrual (default 1). Balance = opening + accrual × months since − vacation days after that month (planned ones included). No yearly reset.
+
+**Status:** In Progress
+
+**Tasks**
+- [x] Replace yearly quota / per-year correction with accrual model
+- [x] Home shows "יתרת חופש: X ימים (אחרי N מתוכננים)"
+- [x] Hint text for opening hours balance field
+- [x] Align form fields (wrapped labels, select height, right-aligned time/number, per-day rows)
+- [x] Help + README
+- [ ] Commit and push to Pages
+- [ ] Enter real balance from payslip on phone
+
+**Caution**
+- Accrual is credited at the start of each pay month. Old `vacQuota`/`vacExtra` stay in stored settings but are unused.
+
+## BUGFIX: Bug sweep (Dec 2026)
+
+**Summary**
+- Why: User asked for a full pass over the app to find and fix bugs.
+- How: Exercised clock in/out, editor, sheet, finish wizard (distribute, submit, post-submit drift, carry), WhatsApp import, deadline dialog in the preview; fixed what broke.
+
+**Status:** In Progress
+
+**Tasks**
+- [x] Forgotten clock-out from a past day no longer counts as live hours / pay
+- [x] WhatsApp import: dotted times (8.30-16.00), "חג ללא תשלום", dated lines with year
+- [x] Double-tap cancel no longer leaves an empty day record
+- [x] Deadline dialog text (strip is always visible)
 - [ ] Commit and push to Pages

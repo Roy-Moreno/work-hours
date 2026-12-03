@@ -14,8 +14,9 @@ const DEF_SETTINGS = {
   theme: 'auto',
   periodStart: 24,      // חודש שכר: מה-24 בחודש הקודם עד ה-23. 1 = חודש קלנדרי
   sheetView: 'pay',     // תצוגת הגיליון בלבד: 'pay' | 'calendar'. לא משפיע על חישובים
-  vacQuota: 12,         // ימי חופש בשנה
-  vacExtra: {},         // { 'YYYY': ימים } — יתרה שהועברה / תיקון ידני לשנה מסוימת
+  vacMonthly: 1,        // ימי חופש שנצברים בכל חודש שכר
+  vacOpen: 0,           // יתרת חופש (ימים) נכון לסוף החודש vacAsOf, כמו בתלוש
+  vacAsOf: null,        // 'YYYY-MM' חודש שכר שהיתרה נכונה לסופו; null = החודש שלפני הנתונים הראשונים
 };
 const TYPES = {
   work: { label: 'עבודה', icon: '💼' },
@@ -101,7 +102,9 @@ function monthMeta(mk) { return S.months[mk] || (S.months[mk] = { submittedAt: n
 function isSubmitted(mk) { return !!(S.months[mk] && S.months[mk].submittedAt); }
 function actualMin(d) { return d ? d.sessions.filter(s => s.out).reduce((a, s) => a + dur(s.in, s.out), 0) : 0; }
 function repMin(d) { return d && d.rep ? dur(d.rep.s, d.rep.e) : 0; }
-function liveMin(k) { return S.active && S.active.date === k ? dur(S.active.in, nowHM()) : 0; }
+// Live time only for today's open session. An open session from an earlier day is a forgotten clock-out
+// (handled by the "שכחת לסמן יציאה" alert), not 20 hours of work.
+function liveMin(k) { return S.active && S.active.date === k && k === todayKey() ? dur(S.active.in, nowHM()) : 0; }
 
 /**
  * הדיווח (rep) הוא טווח אחד התחלה–סוף שנשלח למערכת החיצונית.
@@ -141,7 +144,7 @@ function dayInfo(k) {
     actual: 0, rep: 0, drift: 0, flags: [], cls: 'empty', type: d ? d.type : null,
   };
   if (!d) { if (info.past && info.isWorkday) info.flags.push('missing'); return info; }
-  const active = S.active && S.active.date === k;
+  const active = S.active && S.active.date === k && info.today;
   info.actual = actualMin(d); info.rep = repMin(d); info.live = liveMin(k);
   const settled = info.past || (info.today && !active && (d.sessions.length > 0 || d.type !== 'work'));
   if (settled) info.drift = info.actual + (d.shift || 0) - info.rep;
@@ -163,11 +166,17 @@ function dayInfo(k) {
 
 // Vacation is paid at a regular day's length (settings start→end); sick days are counted but unpaid.
 function vacDayMin() { return dur(S.settings.defStart, S.settings.defEnd); }
-// Yearly vacation balance by calendar year. Future vacation days already marked count as used (planned leave).
-function vacYear(y) {
-  const used = Object.entries(S.days).filter(([k, d]) => k.startsWith(y + '-') && d.type === 'vacation').length;
-  const total = (+S.settings.vacQuota || 0) + (+(S.settings.vacExtra || {})[y] || 0);
-  return { y, used, total, left: total - used };
+// Vacation balance: accrues every pay month and carries over (no yearly reset).
+// Opening balance is as of the END of pay month asOf (like a payslip); each later month up to mk adds vacMonthly
+// at its start. Vacation days after asOf are deducted, including future ones already marked (planned leave).
+function vacAsOf() { return S.settings.vacAsOf || addMonths(earliestMonth(), -1); }
+function monthsBetween(a, b) { return (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5) - +a.slice(5)); }
+function vacBalance(mk) {
+  const asOf = vacAsOf();
+  const accrued = Math.max(0, monthsBetween(asOf, mk)) * (+S.settings.vacMonthly || 0);
+  const days = Object.entries(S.days).filter(([k, d]) => d.type === 'vacation' && monthKey(k) > asOf).map(([k]) => k);
+  const used = days.length, planned = days.filter(k => k > todayKey()).length;
+  return { asOf, accrued, used, planned, left: (+S.settings.vacOpen || 0) + accrued - used };
 }
 
 function monthStats(mk, days = monthDays(mk)) {
@@ -190,7 +199,7 @@ function monthStats(mk, days = monthDays(mk)) {
   st.vacPay = (st.vacation + st.holiday) * vacDayMin() / 60 * S.settings.rate;
   st.salaryActual = (st.actual + st.live) / 60 * S.settings.rate + st.vacPay;
   st.salaryRep = st.rep / 60 * S.settings.rate + st.vacPay;
-  st.vacYear = vacYear(mk.slice(0, 4));
+  st.vacBal = vacBalance(mk);
   st.avg = st.workDays ? st.actual / st.workDays : 0;
   st.carryIn = carryIn(mk);
   st.carryApplied = (S.months[mk] && S.months[mk].carryApplied) || 0;
@@ -255,7 +264,12 @@ function clockOut(outTime) {
   snapshot();
   const a = S.active; const d = ensureDay(a.date);
   const out = outTime || nowHM();
-  if (dur(a.in, out) === 0) { S.active = null; save(); render(); toast('הכניסה בוטלה (לחיצה כפולה)'); return; }
+  if (dur(a.in, out) === 0) {
+    // Double tap: drop the clock-in. Also drop the empty day record clockIn created, so the day can still show "לא הוזן".
+    S.active = null;
+    if (d.type === 'work' && !d.sessions.length && !d.rep && !d.note && !d.shift) delete S.days[a.date];
+    save(); render(); toast('הכניסה בוטלה (לחיצה כפולה)'); return;
+  }
   d.sessions.push({ in: a.in, out });
   S.active = null; sync(a.date); save(); render();
   toast(`נרשמה יציאה ב-${out} · ${fmtH(dur(a.in, out))} שעות`, true);
@@ -283,12 +297,13 @@ function render() {
   ({ home: renderHome, sheet: renderSheet, finish: renderFinish, settings: renderSettings }[tab] || renderHome)();
 }
 
+const daysTxt = n => n === 1 ? 'יום אחד' : `${n} ימים`;
 function statsHTML(st, compact) {
   const items = [
     ['שעות בפועל', fmtH(st.actual + st.live)],
     ['ימי עבודה', st.workDays],
     ['שכר בפועל', fmtMoney(st.salaryActual)],
-    [`יתרת חופש ${st.vacYear.y || ''}`.trim(), `${st.vacYear.left} מתוך ${st.vacYear.total}`, st.vacYear.left < 0 ? 'neg' : ''],
+    ['יתרת חופש', `${daysTxt(st.vacBal.left)}${st.vacBal.planned ? ` (אחרי ${st.vacBal.planned === 1 ? 'יום מתוכנן' : st.vacBal.planned + ' מתוכננים'})` : ''}`, st.vacBal.left < 0 ? 'neg' : ''],
   ];
   if (!compact) items.push(
     ['שעות מדווחות', fmtH(st.rep)],
@@ -568,7 +583,7 @@ function openForgot() {
 function openDeadline(mk) {
   const own = S.months[mk] && S.months[mk].deadline;
   modal(`<h2>מועד הגשה · ${monthLabel(mk)}</h2>
-    <p class="muted small">התאריך שבו צריך להגיש את דוח השעות לחודש הזה. ההתראה במסך הבית מופיעה 5 ימים לפני.</p>
+    <p class="muted small">התאריך שבו צריך להגיש את דוח השעות לחודש הזה. הוא מופיע בפס בראש מסך הבית ובגיליון.</p>
     <label class="f">תאריך הגשה<input type="date" id="dlDate" value="${deadlineKey(mk)}"></label>
     <div class="row"><button class="btn grow" id="dlGo">שמור</button>
       ${own ? `<button class="btn sec" id="dlReset">ברירת מחדל (${S.settings.deadlineDay} לחודש)</button>` : ''}
@@ -786,14 +801,18 @@ async function copyText(text) {
 /** ייבוא היסטוריה מהודעות וואטסאפ (העתקה או קובץ ייצוא צ'אט). */
 function parseWhatsApp(text) {
   const out = []; const today = todayKey();
-  const prefix = /^‎?\[?(\d{1,2})[./](\d{1,2})[./](\d{2,4}),?\s+\d{1,2}:\d{2}(?::\d{2})?\]?\s*(?:-\s*)?(?:[^:]{1,40}:\s*)?/;
-  const dateRe = /(?:^|[^\d:])(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?(?![\d:])/;
-  const rangeRe = /(\d{1,2})(?::(\d{2}))?\s*[-–—]\s*(\d{1,2})(?::(\d{2}))?/g;
+  // Export header: iOS "[18/11/2026, 9:01:02] Name:" or Android "18/11/2026, 9:01 - Name:". It must be bracketed or end
+  // in " - ", otherwise a plain report line with a year ("18/11/26 9:00-17:00") was eaten as a header.
+  const prefix = /^‎?(?:\[(\d{1,2})[./](\d{1,2})[./](\d{2,4}),?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp][Mm])?\]\s*|(\d{1,2})[./](\d{1,2})[./](\d{2,4}),?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp][Mm])?\s+-\s+)(?:[^:]{1,40}:\s*)?/;
+  // Not touching a dash on either side: in "8.30-16.00" both halves are times, not the dates 8/30 or 16/0.
+  const dateRe = /(?:^|[^\d:\-–—])(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?(?![\d:]|\s*[-–—]\s*\d)/;
+  // Minutes may follow ":" or "." (8.30-16.00). The date was already cut out of the line, so "12.3" can't match here.
+  const rangeRe = /(\d{1,2})(?:[:.](\d{2}))?\s*[-–—]\s*(\d{1,2})(?:[:.](\d{2}))?/g;
   for (let raw of text.split(/\r?\n/)) {
     let line = raw.trim(); if (!line) continue;
     let msgDate = null;
     const pm = line.match(prefix);
-    if (pm) { let y = +pm[3]; if (y < 100) y += 2000; msgDate = { d: +pm[1], m: +pm[2], y }; line = line.slice(pm[0].length); }
+    if (pm) { const g = pm[1] ? 1 : 4; let y = +pm[g + 2]; if (y < 100) y += 2000; msgDate = { d: +pm[g], m: +pm[g + 1], y }; line = line.slice(pm[0].length); }
     const dm = line.match(dateRe);
     let D = null;
     if (dm) {
@@ -813,7 +832,7 @@ function parseWhatsApp(text) {
     let type = 'work';
     if (/חופש|חופשה/.test(line)) type = 'vacation';
     else if (/מחלה|חולה/.test(line)) type = 'sick';
-    else if (/חג/.test(line)) type = 'holiday';
+    else if (/חג/.test(line)) type = /ללא תשלום|לא בתשלום|בלי תשלום|לא משולם/.test(line) ? 'holidayUnpaid' : 'holiday';
     if (!sessions.length && type === 'work') continue;
     let k = `${D.y}-${pad(D.m)}-${pad(D.d)}`;
     if (dm && !dm[3] && !msgDate && k > today) k = `${D.y - 1}-${pad(D.m)}-${pad(D.d)}`; // בלי שנה ובלי תאריך הודעה
@@ -855,6 +874,13 @@ function openWhatsAppImport() {
 }
 
 // ---------- Settings ----------
+// Pay months for the "balance as of" picker: last 24 months up to the current one (+ the saved value if older).
+function vacMonthOptions() {
+  const cur = monthKey(todayKey()), sel = vacAsOf(), list = [];
+  for (let n = 0; n < 24; n++) list.push(addMonths(cur, -n));
+  if (!list.includes(sel)) list.push(sel);
+  return list.map(m => `<option value="${m}" ${m === sel ? 'selected' : ''}>${monthLabel(m)}</option>`).join('');
+}
 function renderSettings() {
   const s = S.settings;
   view().innerHTML = `
@@ -875,13 +901,17 @@ function renderSettings() {
         <option value="auto" ${s.theme === 'auto' ? 'selected' : ''}>לפי המכשיר</option>
         <option value="light" ${s.theme === 'light' ? 'selected' : ''}>בהיר</option>
         <option value="dark" ${s.theme === 'dark' ? 'selected' : ''}>כהה</option></select></label>
-      <div class="grid2" style="margin-top:10px">
-        <label class="f">ימי חופש בשנה<input type="number" step="0.5" id="sVacQ" value="${s.vacQuota}"></label>
-        <label class="f">יתרה / תיקון ל-${todayKey().slice(0, 4)} (ימים)<input type="number" step="0.5" id="sVacX" value="${(s.vacExtra || {})[todayKey().slice(0, 4)] || 0}"></label>
+      <h3 class="subhead">חופש</h3>
+      <div class="grid2">
+        <label class="f">יתרת חופש (ימים)<input type="number" step="0.5" id="sVacO" value="${s.vacOpen}"></label>
+        <label class="f">נכון לסוף חודש<select id="sVacAsOf">${vacMonthOptions()}</select></label>
+        <label class="f">צבירה חודשית (ימים)<input type="number" step="0.25" id="sVacM" value="${s.vacMonthly}"></label>
       </div>
-      <p class="small muted" style="margin:0 0 8px">יום חופש משולם לפי שעות יום רגיל (${fmtH(vacDayMin())}). יום מחלה נספר בלי תשלום.</p>
+      <p class="small muted" style="margin:0 0 8px">מעתיקים את היתרה מהתלוש, ובוחרים את החודש שהיא נכונה לסופו. מכאן כל חודש שכר מוסיף את הצבירה, וכל יום חופש מוריד אחד. אין איפוס בסוף שנה. יתרה עכשיו: <b>${daysTxt(vacBalance(monthKey(todayKey())).left)}</b>. יום חופש משולם לפי שעות יום רגיל (${fmtH(vacDayMin())}). יום מחלה נספר בלי תשלום.</p>
+      <h3 class="subhead">יתרת שעות</h3>
       <label class="f">יתרת פתיחה לחודש ${monthLabel(viewMonth)} (שעות, + עבדתי יותר מדיווח / − פחות)
         <input type="number" step="0.25" id="sAdj" value="${((S.months[viewMonth] && S.months[viewMonth].openingAdj) || 0) / 60}"></label>
+      <p class="small muted" style="margin:0 0 8px">רק אם התחלת להשתמש באפליקציה באמצע הדרך: שעות שעבדת בחודש הקודם ולא דווחו (או דווחו ולא עבדת). אחרי זה האפליקציה מחשבת את היתרה לבד, ואין צורך לגעת בשדה.</p>
       <button class="btn block" data-act="save-settings">שמור הגדרות</button>
     </div>
     <div class="card"><h2>נתונים</h2>
@@ -914,8 +944,9 @@ function saveSettings() {
   s.workdays = [...document.querySelectorAll('[data-wd]')].filter(c => c.checked).map(c => +c.dataset.wd);
   s.theme = $('#sTheme').value;
   s.periodStart = Math.min(28, Math.max(1, +$('#sPStart').value || 1));
-  s.vacQuota = +$('#sVacQ').value || 0;
-  s.vacExtra = { ...(s.vacExtra || {}), [todayKey().slice(0, 4)]: +$('#sVacX').value || 0 };
+  s.vacOpen = +$('#sVacO').value || 0;
+  s.vacMonthly = +$('#sVacM').value || 0;
+  s.vacAsOf = /^\d{4}-\d{2}$/.test($('#sVacAsOf').value) ? $('#sVacAsOf').value : s.vacAsOf;
   monthMeta(viewMonth).openingAdj = Math.round((+$('#sAdj').value || 0) * 60);
   viewMonth = monthKey(todayKey());
   save(); render(); toast('ההגדרות נשמרו', true);
@@ -932,7 +963,7 @@ const HELP_SECTIONS = {
     </ul>
     <p class="small muted">זה כל מה שצריך ברוב הימים. הכפתורים הקטנים הם רק למקרים חריגים:</p>
     <ul>
-      <li>🏖️ <b>יום חופש</b>: משולם ויורד מיתרת החופש השנתית.</li>
+      <li>🏖️ <b>יום חופש</b>: משולם ויורד מיתרת החופש. היתרה נצברת כל חודש ולא מתאפסת בסוף שנה.</li>
       <li>🤒 <b>מחלה</b>: נספר, בלי תשלום.</li>
       <li>🕎 <b>חג בתשלום</b> / 🚫 <b>חג ללא תשלום</b>: מסמנים בעריכת היום (✏️ או ➕). חג בתשלום משולם ולא יורד מהיתרה. חתמת חופש על חג ללא תשלום? מסמנים "חופש".</li>
       <li>✏️ <b>עריכת היום</b>: שכחת ללחוץ או לחצת בשעה לא נכונה.</li>
@@ -957,7 +988,7 @@ const HELP_SECTIONS = {
     <p class="small muted">אחרי ההגשה ממשיכים ללחוץ "הגעתי"/"יצאתי" כרגיל. אם עבדת יותר או פחות ממה שדיווחת, זה יסומן ויעבור לחודש הבא.</p>`],
   settings: ['⚙️ הגדרות — פעם אחת בהתחלה', `
     <ul>
-      <li>ממלאים <b>שכר לשעה</b>, <b>יום הגשת הדוח</b>, <b>שעות רגילות</b> ו<b>ימי חופש בשנה</b> ← "שמור הגדרות".</li>
+      <li>ממלאים <b>שכר לשעה</b>, <b>יום הגשת הדוח</b>, <b>שעות רגילות</b> ו<b>יתרת החופש מהתלוש</b> ← "שמור הגדרות".</li>
       <li><b>חודש שכר</b>: מה-24 עד ה-23, לפי החודש שבו נכנס השכר (יולי = 24/6–23/7). כל החישובים לפיו. בגיליון אפשר לעבור ל"קלנדרי" לצפייה בלבד.</li>
       <li><b>מועד הגשה</b>: מופיע בפס סגול "📤 להגיש דיווח עד…" במסך הבית ובגיליון, והיום עצמו מסומן במסגרת סגולה. משתנה כל חודש? "✏️ שנה תאריך".</li>
       <li>השעות רשומות בוואטסאפ? <b>💬 ייבוא היסטוריה מוואטסאפ</b> ומדביקים את הצ'אט.</li>
