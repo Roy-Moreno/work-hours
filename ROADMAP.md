@@ -122,15 +122,17 @@
 - Why: Real policy is 0 days at year start, +1 per month, unused days carry over. Yearly quota model didn't fit.
 - How: Settings: balance from payslip + "as of end of" pay month + monthly accrual (default 1). Balance = opening + accrual × months since − vacation days after that month (planned ones included). No yearly reset.
 
-**Status:** In Progress
+**Status:** Done
 
 **Tasks**
 - [x] Replace yearly quota / per-year correction with accrual model
 - [x] Home shows "יתרת חופש: X ימים (אחרי N מתוכננים)"
+- [x] Breakdown line under balance: opening · +accrued · −taken · −planned dates (wording was confusing)
+- [ ] Commit and push breakdown line
 - [x] Hint text for opening hours balance field
 - [x] Align form fields (wrapped labels, select height, right-aligned time/number, per-day rows)
 - [x] Help + README
-- [ ] Commit and push to Pages
+- [x] Commit and push to Pages
 - [ ] Enter real balance from payslip on phone
 
 **Caution**
@@ -142,11 +144,11 @@
 - Why: User asked for a full pass over the app to find and fix bugs.
 - How: Exercised clock in/out, editor, sheet, finish wizard (distribute, submit, post-submit drift, carry), WhatsApp import, deadline dialog in the preview; fixed what broke.
 
-**Status:** In Progress
+**Status:** Done
 
 **Tasks**
 - [x] Forgotten clock-out from a past day no longer counts as live hours / pay
 - [x] WhatsApp import: dotted times (8.30-16.00), "חג ללא תשלום", dated lines with year
 - [x] Double-tap cancel no longer leaves an empty day record
 - [x] Deadline dialog text (strip is always visible)
-- [ ] Commit and push to Pages
+- [x] Commit and push to Pages

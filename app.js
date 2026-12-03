@@ -175,8 +175,9 @@ function vacBalance(mk) {
   const asOf = vacAsOf();
   const accrued = Math.max(0, monthsBetween(asOf, mk)) * (+S.settings.vacMonthly || 0);
   const days = Object.entries(S.days).filter(([k, d]) => d.type === 'vacation' && monthKey(k) > asOf).map(([k]) => k);
-  const used = days.length, planned = days.filter(k => k > todayKey()).length;
-  return { asOf, accrued, used, planned, left: (+S.settings.vacOpen || 0) + accrued - used };
+  const future = days.filter(k => k > todayKey()).sort();
+  return { asOf, mk, accrued, used: days.length, past: days.length - future.length, future, planned: future.length,
+    open: +S.settings.vacOpen || 0, left: (+S.settings.vacOpen || 0) + accrued - days.length };
 }
 
 function monthStats(mk, days = monthDays(mk)) {
@@ -298,12 +299,20 @@ function render() {
 }
 
 const daysTxt = n => n === 1 ? 'יום אחד' : `${n} ימים`;
+const sgn = n => `\u2066${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}\u2069`; // isolated so the sign stays left of the number in RTL
+function vacDetail(b) {
+  const parts = [`${b.open} בסוף ${MONTHS[+b.asOf.slice(5) - 1]}`];
+  if (b.accrued) parts.push(`${sgn(b.accrued)} נצבר${b.accrued === +S.settings.vacMonthly ? ` (${MONTHS[+b.mk.slice(5) - 1]})` : ''}`);
+  if (b.past) parts.push(`${sgn(-b.past)} נוצל`);
+  if (b.future.length) parts.push(`${sgn(-b.future.length)} ${b.future.length <= 2 ? 'ב-' + b.future.map(k => dayLabel(k).split(' ')[1]).join(', ') : 'מתוכננים'}`);
+  return parts.join(' · ');
+}
 function statsHTML(st, compact) {
   const items = [
     ['שעות בפועל', fmtH(st.actual + st.live)],
     ['ימי עבודה', st.workDays],
     ['שכר בפועל', fmtMoney(st.salaryActual)],
-    ['יתרת חופש', `${daysTxt(st.vacBal.left)}${st.vacBal.planned ? ` (אחרי ${st.vacBal.planned === 1 ? 'יום מתוכנן' : st.vacBal.planned + ' מתוכננים'})` : ''}`, st.vacBal.left < 0 ? 'neg' : ''],
+    ['יתרת חופש', daysTxt(st.vacBal.left), st.vacBal.left < 0 ? 'neg' : '', vacDetail(st.vacBal)],
   ];
   if (!compact) items.push(
     ['שעות מדווחות', fmtH(st.rep)],
@@ -320,7 +329,7 @@ function statsHTML(st, compact) {
     ['פער בפועל↔דיווח', fmtH(st.drift, true), st.drift > 0 ? 'pos' : st.drift < 0 ? 'neg' : ''],
     ['יתרה מחודש קודם', fmtH(st.carryRemaining, true), st.carryRemaining > 0 ? 'pos' : st.carryRemaining < 0 ? 'neg' : ''],
   );
-  return `<div class="stats">${items.map(([l, v, c]) => `<div class="stat ${c || ''}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>`;
+  return `<div class="stats">${items.map(([l, v, c, sub]) => `<div class="stat ${c || ''}"><div class="v">${v}</div><div class="l">${l}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`).join('')}</div>`;
 }
 
 function alertsHTML(mk) {
