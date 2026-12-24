@@ -119,8 +119,8 @@
 ## FEATURE: Monthly vacation accrual
 
 **Summary**
-- Why: Real policy is 0 days at year start, +1 per month, unused days carry over. Yearly quota model didn't fit.
-- How: Settings: balance from payslip + "as of end of" pay month + monthly accrual (default 1). Balance = opening + accrual × months since − vacation days after that month (planned ones included). No yearly reset.
+- Why: Real policy is 0 days at year start, +1 per month, unused days carry over between months, but not to the next year. Yearly quota model didn't fit.
+- How: Settings: balance from payslip + "as of end of" pay month + monthly accrual (default 1). Balance = opening + accrual × months since − vacation days after that month (planned ones included). Resets to 0 at the start of each pay year (January's pay month).
 
 **Status:** Done
 
@@ -133,6 +133,7 @@
 - [x] Align form fields (wrapped labels, select height, right-aligned time/number, per-day rows)
 - [x] Help + README
 - [x] Commit and push to Pages
+- [x] Yearly reset: unused days don't carry into January's pay month
 - [ ] Enter real balance from payslip on phone
 
 **Caution**

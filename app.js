@@ -166,18 +166,21 @@ function dayInfo(k) {
 
 // Vacation is paid at a regular day's length (settings start→end); sick days are counted but unpaid.
 function vacDayMin() { return dur(S.settings.defStart, S.settings.defEnd); }
-// Vacation balance: accrues every pay month and carries over (no yearly reset).
+// Vacation balance: accrues every pay month and carries over within the pay year. Unused days are lost at year end:
+// January's pay month starts from 0 (+ its own accrual), and only that year's vacation days are deducted.
 // Opening balance is as of the END of pay month asOf (like a payslip); each later month up to mk adds vacMonthly
 // at its start. Vacation days after asOf are deducted, including future ones already marked (planned leave).
 function vacAsOf() { return S.settings.vacAsOf || addMonths(earliestMonth(), -1); }
 function monthsBetween(a, b) { return (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5) - +a.slice(5)); }
 function vacBalance(mk) {
-  const asOf = vacAsOf();
+  const year = mk.slice(0, 4), yearStart = addMonths(`${year}-01`, -1);
+  const reset = vacAsOf() <= yearStart;
+  const asOf = reset ? yearStart : vacAsOf(), open = reset ? 0 : +S.settings.vacOpen || 0;
   const accrued = Math.max(0, monthsBetween(asOf, mk)) * (+S.settings.vacMonthly || 0);
-  const days = Object.entries(S.days).filter(([k, d]) => d.type === 'vacation' && monthKey(k) > asOf).map(([k]) => k);
+  const days = Object.entries(S.days).filter(([k, d]) => d.type === 'vacation' && monthKey(k) > asOf && monthKey(k).slice(0, 4) === year).map(([k]) => k);
   const future = days.filter(k => k > todayKey()).sort();
-  return { asOf, mk, accrued, used: days.length, past: days.length - future.length, future, planned: future.length,
-    open: +S.settings.vacOpen || 0, left: (+S.settings.vacOpen || 0) + accrued - days.length };
+  return { asOf, mk, reset, accrued, used: days.length, past: days.length - future.length, future, planned: future.length,
+    open, left: open + accrued - days.length };
 }
 
 function monthStats(mk, days = monthDays(mk)) {
@@ -301,7 +304,7 @@ function render() {
 const daysTxt = n => n === 1 ? 'יום אחד' : `${n} ימים`;
 const sgn = n => `\u2066${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}\u2069`; // isolated so the sign stays left of the number in RTL
 function vacDetail(b) {
-  const parts = [`${b.open} בסוף ${MONTHS[+b.asOf.slice(5) - 1]}`];
+  const parts = [b.reset ? `${b.open} בתחילת ${b.mk.slice(0, 4)}` : `${b.open} בסוף ${MONTHS[+b.asOf.slice(5) - 1]}`];
   if (b.accrued) parts.push(`${sgn(b.accrued)} נצבר${b.accrued === +S.settings.vacMonthly ? ` (${MONTHS[+b.mk.slice(5) - 1]})` : ''}`);
   if (b.past) parts.push(`${sgn(-b.past)} נוצל`);
   if (b.future.length) parts.push(`${sgn(-b.future.length)} ${b.future.length <= 2 ? 'ב-' + b.future.map(k => dayLabel(k).split(' ')[1]).join(', ') : 'מתוכננים'}`);
@@ -916,7 +919,7 @@ function renderSettings() {
         <label class="f">נכון לסוף חודש<select id="sVacAsOf">${vacMonthOptions()}</select></label>
         <label class="f">צבירה חודשית (ימים)<input type="number" step="0.25" id="sVacM" value="${s.vacMonthly}"></label>
       </div>
-      <p class="small muted" style="margin:0 0 8px">מעתיקים את היתרה מהתלוש, ובוחרים את החודש שהיא נכונה לסופו. מכאן כל חודש שכר מוסיף את הצבירה, וכל יום חופש מוריד אחד. אין איפוס בסוף שנה. יתרה עכשיו: <b>${daysTxt(vacBalance(monthKey(todayKey())).left)}</b>. יום חופש משולם לפי שעות יום רגיל (${fmtH(vacDayMin())}). יום מחלה נספר בלי תשלום.</p>
+      <p class="small muted" style="margin:0 0 8px">מעתיקים את היתרה מהתלוש, ובוחרים את החודש שהיא נכונה לסופו. מכאן כל חודש שכר מוסיף את הצבירה, וכל יום חופש מוריד אחד. בתחילת כל שנה (חודש שכר ינואר) היתרה מתאפסת לבד, וימים שלא נוצלו לא עוברים. יתרה עכשיו: <b>${daysTxt(vacBalance(monthKey(todayKey())).left)}</b>. יום חופש משולם לפי שעות יום רגיל (${fmtH(vacDayMin())}). יום מחלה נספר בלי תשלום.</p>
       <h3 class="subhead">יתרת שעות</h3>
       <label class="f">יתרת פתיחה לחודש ${monthLabel(viewMonth)} (שעות, + עבדתי יותר מדיווח / − פחות)
         <input type="number" step="0.25" id="sAdj" value="${((S.months[viewMonth] && S.months[viewMonth].openingAdj) || 0) / 60}"></label>
@@ -972,7 +975,7 @@ const HELP_SECTIONS = {
     </ul>
     <p class="small muted">זה כל מה שצריך ברוב הימים. הכפתורים הקטנים הם רק למקרים חריגים:</p>
     <ul>
-      <li>🏖️ <b>יום חופש</b>: משולם ויורד מיתרת החופש. היתרה נצברת כל חודש ולא מתאפסת בסוף שנה.</li>
+      <li>🏖️ <b>יום חופש</b>: משולם ויורד מיתרת החופש. היתרה נצברת כל חודש ומתאפסת בתחילת שנה (חודש שכר ינואר). ימים שלא נוצלו לא עוברים.</li>
       <li>🤒 <b>מחלה</b>: נספר, בלי תשלום.</li>
       <li>🕎 <b>חג בתשלום</b> / 🚫 <b>חג ללא תשלום</b>: מסמנים בעריכת היום (✏️ או ➕). חג בתשלום משולם ולא יורד מהיתרה. חתמת חופש על חג ללא תשלום? מסמנים "חופש".</li>
       <li>✏️ <b>עריכת היום</b>: שכחת ללחוץ או לחצת בשעה לא נכונה.</li>
