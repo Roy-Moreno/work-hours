@@ -507,6 +507,12 @@ function openDayEditor(k) {
   const d = S.days[k] ? JSON.parse(JSON.stringify(S.days[k])) : newDay();
   const isActiveDay = S.active && S.active.date === k;
   const submitted = isSubmitted(monthKey(k));
+  const repBefore = JSON.stringify(d.rep);
+  // A report without actual hours counts as hours owed (reported but not worked). This copies the report into "actual".
+  const workedAsReported = () => {
+    d.sessions = [{ in: d.rep.s, out: d.rep.e }];
+    if (!submitted && !d.shift) d.repManual = false; // back to auto-sync, so later fixes to the actual hours update the report
+  };
   const draw = () => {
     const i = { actual: actualMin(d), rep: repMin(d) };
     modal(`
@@ -527,6 +533,7 @@ function openDayEditor(k) {
       <div class="small muted" style="margin-top:-4px;margin-bottom:8px">${d.repManual ? 'הדיווח נערך ידנית / עתידי.' : submitted ? 'החודש דווח — הדיווח קפוא.' : 'מתעדכן אוטומטית לפי השעות בפועל.'}
         ${d.shift ? ` · שעות שהועברו ליום: ${fmtH(d.shift, true)}` : ''}</div>
       <div class="row" style="margin-bottom:10px">
+        ${d.rep && !d.sessions.length && d.type === 'work' && k <= todayKey() ? '<button class="btn" data-rep-worked>✔️ עבדתי בשעות האלה</button>' : ''}
         <button class="btn sec" data-sync>🔄 דיווח = בפועל</button>
         <button class="btn sec" data-clear-rep>ללא דיווח</button>
       </div>
@@ -557,6 +564,8 @@ function openDayEditor(k) {
       d.repManual = submitted; // אחרי הגשה זו החלטה מכוונת; לפני — חוזר לסנכרון אוטומטי
       draw();
     };
+    const worked = body.querySelector('[data-rep-worked]');
+    if (worked) worked.onclick = () => { readSess(); readRep(); if (d.rep) workedAsReported(); draw(); };
     body.querySelector('[data-clear-rep]').onclick = () => { readSess(); readRep(); d.rep = null; d.shift = 0; d.repManual = true; draw(); };
     body.querySelector('[data-close]').onclick = closeModal;
     const del = body.querySelector('[data-delete]');
@@ -564,9 +573,16 @@ function openDayEditor(k) {
     body.querySelector('[data-save]').onclick = () => {
       readSess(); readRep();
       d.sessions = d.sessions.filter(s => s.in && s.out);
+      const running = isActiveDay && k === todayKey(); // still at work: clock-out will add the actual hours
+      const repChanged = JSON.stringify(d.rep) !== repBefore;
+      let closeActive = false;
+      if (repChanged && repMin(d) && !d.sessions.length && d.type === 'work' && k <= todayKey() && !running
+        && confirm(`מילאת רק את הדיווח, בלי שעות בפועל.\nעבדת בשעות האלה (${d.rep.s}–${d.rep.e})?\n\nאישור = כן, לרשום גם בפועל\nביטול = לא, לשמור רק דיווח (ייספר כחוב שעות)`)) {
+        workedAsReported(); closeActive = isActiveDay;
+      }
       snapshot();
       S.days[k] = d;
-      if (isActiveDay && d.type !== 'work') S.active = null;
+      if (isActiveDay && (d.type !== 'work' || closeActive)) S.active = null;
       sync(k); save(); closeModal(); render(); toast('נשמר', true);
     };
   };
@@ -978,7 +994,7 @@ const HELP_SECTIONS = {
       <li>🏖️ <b>יום חופש</b>: משולם ויורד מיתרת החופש. היתרה נצברת כל חודש ומתאפסת בתחילת שנה (חודש שכר ינואר). ימים שלא נוצלו לא עוברים.</li>
       <li>🤒 <b>מחלה</b>: נספר, בלי תשלום.</li>
       <li>🕎 <b>חג בתשלום</b> / 🚫 <b>חג ללא תשלום</b>: מסמנים בעריכת היום (✏️ או ➕). חג בתשלום משולם ולא יורד מהיתרה. חתמת חופש על חג ללא תשלום? מסמנים "חופש".</li>
-      <li>✏️ <b>עריכת היום</b>: שכחת ללחוץ או לחצת בשעה לא נכונה.</li>
+      <li>✏️ <b>עריכת היום</b>: שכחת ללחוץ או לחצת בשעה לא נכונה. את השעות שעבדת ממלאים ב"שעות בפועל" (+ הוסף טווח שעות), והדיווח מתעדכן לבד. דיווח בלי שעות בפועל נספר כמינוס.</li>
       <li>➕ <b>הוספת יום</b>: הוספה או תיקון של יום קודם.</li>
       <li>↩️ <b>ביטול פעולה</b>: לחצת בטעות.</li>
     </ul>

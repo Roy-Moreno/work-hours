@@ -153,3 +153,14 @@
 - [x] Double-tap cancel no longer leaves an empty day record
 - [x] Deadline dialog text (strip is always visible)
 - [x] Commit and push to Pages
+
+## BUGFIX: Report filled without actual hours shows as a deficit
+
+**Summary**
+- Why: Filling only "דיווח למערכת" for a past day left actual hours empty, so the whole day became hours owed.
+- How: On save the editor asks whether these hours were worked and copies them to actual; "✔️ עבדתי בשעות האלה" button does the same for days already saved.
+
+**Status:** Done
+
+**Caution**
+- Not automatic on purpose: a planned (future) report that was not worked must stay a deficit.
